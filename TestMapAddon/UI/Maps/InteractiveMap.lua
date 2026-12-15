@@ -39,10 +39,7 @@ function Map:Animate(elapsed)
             self.dragging = nil
         else
             if self.view.planetary and addon.MapGlobe.Blend(self.view) < 1 then
-                local radius = math.min(self.view.width, self.view.height) * 0.45 * self.view.zoom
-                self.view.x = self.view.x - (x - self.dragX) / (radius * 2 * math.pi)
-                self.view.y = self.view.y - (y - self.dragY) / (radius * math.pi)
-                G.Constrain(self.view)
+                addon.MapGlobe.Pan(self.view, x - self.dragX, y - self.dragY)
             else
                 G.Pan(self.view, x - self.dragX, y - self.dragY)
             end
@@ -133,11 +130,13 @@ function Map:SetSubject(options)
     self.heading:SetText(options.heading or "Map")
     self.resetButton:SetEnabled(art ~= nil)
     if not art then
+        view.planetary = false
         self.initialRect = nil
         self:Render()
         return
     end
     view.artWidth, view.artHeight = art.width, art.height
+    if view.planetary then addon.MapGlobe.Configure(view, source.root.mapID) end
     view.width, view.height = math.max(1, self.viewport:GetWidth()), math.max(1, self.viewport:GetHeight())
     local node = source.byID[options.mapID] or source.root
     self.initialRect = node.rect

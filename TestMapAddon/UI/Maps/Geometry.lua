@@ -32,8 +32,9 @@ end
 
 function G.Constrain(view)
     view.zoom = G.Clamp(view.zoom, 1, view.maxZoom)
-    if view.planetary and view.zoom < 1.35 then
-        view.x, view.y = view.x % 1, G.Clamp(view.y, 0.03, 0.97)
+    local globe = NS.MapAddon.MapGlobe
+    if view.planetary and globe and view.zoom < globe.FLAT_ZOOM then
+        globe.Constrain(view)
         return
     end
     local w, h = G.Size(view)

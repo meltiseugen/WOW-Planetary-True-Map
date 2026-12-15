@@ -38,6 +38,12 @@ Neither addon requires the other or OpenMap.
 flat renderer, interaction code, placement indexes and generated media. The globe
 wraps Blizzard's illustrated atlas schematically; it does not assert canonical
 planetary latitude/longitude. Underground paintings stay separate from outdoor terrain.
+Azeroth covers 324 degrees of longitude. The remaining 36 degrees join the
+eastern and western edges across open water. The inverse Mercator projection
+preserves local proportions in Northrend and Pandaria and leaves ocean at
+both poles. The globe fades the decorated borders into a seamless backdrop
+with fine hatching sampled from the water west of Northrend in art 970.
+The flat atlas keeps its native art.
 The fully revealed overlay and active terrain FileDataIDs are in
 `Data/MapData/TerrainIndex.lua`, pinned to client build `12.1.5.70529`.
 Terrain and ordinary map textures remain in Blizzard's client. Authored masks and
