@@ -1,0 +1,22 @@
+## Interface: 120001, 120000
+## Title: Test Map Addon
+## Notes: Independent planetary atlas, seamless painted maps and close minimap terrain.
+## Author: Eugen
+## Version: 0.1.0
+## SavedVariables: TestMapAddonDB
+
+Core/Bootstrap.lua
+Libs/JanisTheme-1.0/JanisTheme-1.0.lua
+UI/Theme.lua
+Data/MapData/TerrainIndex.lua
+UI/Maps/Geometry.lua
+UI/Maps/ArtMaskIndex.lua
+UI/Maps/OceanIndex.lua
+UI/Maps/CornerFillIndex.lua
+UI/Maps/WaterHatchingIndex.lua
+UI/Maps/MapSource.lua
+UI/Maps/MapScene.lua
+UI/Maps/MapRenderer.lua
+UI/Maps/Globe.lua
+UI/Maps/InteractiveMap.lua
+UI/Window.lua
