@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Azeroth globe",
+            "type": "editor-browser",
+            "request": "launch",
+            "url": "http://localhost:8765/",
+            "webRoot": "${workspaceFolder}/preview",
+            "preLaunchTask": "Start Azeroth preview"
+        }
+    ]
+}

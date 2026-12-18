@@ -12,10 +12,10 @@ Globe.FLAT_ZOOM = FLAT_ZOOM
 
 function Globe.Configure(view, rootID)
     -- Reserve 36 degrees between the two edges of the Azeroth painting.
-    view.mapSpan = TAU * (rootID == AZEROTH and 0.90 or 0.65)
+    view.azeroth = rootID == AZEROTH
+    view.mapSpan = TAU * (view.azeroth and 0.90 or 0.65)
     view.longitudePeriod = TAU / view.mapSpan
     -- Match the scale of both axes before the inverse Mercator transform.
-    -- With 3:2 art the edges land at +/-72.7 degrees, leaving ocean at the poles.
     view.mercatorSpan = view.mapSpan * view.artHeight / view.artWidth
 end
 
@@ -41,44 +41,105 @@ local function wrapLongitude(view, u)
     return 0.5 + (u - 0.5 + period * 0.5) % period - period * 0.5
 end
 
+-- The captions and hatching are part of the painting. Spread the change
+-- in scale across broad arcs so it cannot kink a single letter or coast.
+local function islandX(u, v)
+    local belt = 1 - G.Smooth(0.11, 0.34, math.abs(v - 0.5))
+    local offset = u - 0.635
+    local falloff = 1 / (1 + (offset / 0.16) ^ 4)
+    local edge = G.Smooth(0, 0.18, math.min(u, 1 - u))
+    return u - 0.25 * offset * belt * falloff * edge
+end
+
+-- Match the horizontal reduction near the equator. The displacement levels
+-- off across Northrend and Pandaria, moving them to larger latitude circles
+-- without squeezing them vertically. Taper around the flanking landmasses.
+local function continentY(x, v)
+    local weight = G.Smooth(0.08, 0.42, x) * (1 - G.Smooth(0.62, 0.88, x))
+    return v - 0.08 * math.sin(3.55 * (v - 0.5)) * weight
+end
+
+local function onSphere(view, u, v)
+    if not view.azeroth then return u, v end
+    local x = islandX(u, v)
+    return x, continentY(x, v)
+end
+
+-- Each step is monotone in its own axis. Undo them in reverse order for
+-- dragging and cursor zoom, leaving coordinates in the extra ocean alone.
+local function onAtlas(view, x, y)
+    if not view.azeroth or x <= 0 or x >= 1 then return x, y end
+    local lo, hi = 0, 1
+    if y < continentY(x, lo) or y > continentY(x, hi) then return x, y < 0.5 and 0 or 1 end
+    for _ = 1, 18 do
+        local v = (lo + hi) * 0.5
+        if continentY(x, v) < y then lo = v else hi = v end
+    end
+    local v = (lo + hi) * 0.5
+    lo, hi = 0, 1
+    for _ = 1, 18 do
+        local u = (lo + hi) * 0.5
+        if islandX(u, v) < x then lo = u else hi = u end
+    end
+    return (lo + hi) * 0.5, v
+end
+
 function Globe.Constrain(view)
     view.x, view.y = wrapLongitude(view, view.x), G.Clamp(view.y, 0.03, 0.97)
 end
 
 function Globe.Pan(view, dx, dy)
+    if dx == 0 and dy == 0 then return end
     local radius = Globe.Radius(view)
-    view.x = view.x - dx / (radius * view.mapSpan)
-    view.y = mapY(view, latitude(view, view.y) + dy / radius)
+    local x, y = onSphere(view, view.x, view.y)
+    x = wrapLongitude(view, x - dx / (radius * view.mapSpan))
+    y = mapY(view, latitude(view, y) + dy / radius)
+    view.x, view.y = onAtlas(view, x, y)
     G.Constrain(view)
 end
 
-local function projectSurface(view, u, v, angle, blend, ocean)
+local function camera(view)
+    local x, y = onSphere(view, view.x, view.y)
+    local tilt = latitude(view, y)
+    return { x = x, cosine = math.cos(tilt), sine = math.sin(tilt) }
+end
+
+local function projectSurface(view, u, v, blend, eye, oceanAngle)
     -- The planar endpoint must use the same constrained camera as the atlas.
     local width, height = G.Size(view)
     local centerX = width <= view.width and 0.5 or G.Clamp(view.x, view.width / (2 * width), 1 - view.width / (2 * width))
     local centerY = height <= view.height and 0.5 or G.Clamp(view.y, view.height / (2 * height), 1 - view.height / (2 * height))
     local flatU, flatV = u, v
-    if ocean then flatU, flatV = G.Clamp(u, 0, 1), G.Clamp(v, 0, 1) end
+    if oceanAngle then
+        flatV = G.Clamp(v, 0, 1)
+        -- Both ends of the ocean mesh share one meridian. Keep them together
+        -- as the atlas unfolds, spanning the opening behind the map artwork.
+        local gap = view.longitudePeriod - 1
+        if u < 0 then flatU = -u / gap
+        elseif u > 1 then flatU = 1 - (u - 1) / gap end
+    end
     local flatX, flatY = view.width * 0.5 + (flatU - centerX) * width, view.height * 0.5 + (flatV - centerY) * height
-    local longitude, tilt = (u - view.x) * view.mapSpan, latitude(view, view.y)
+    local sx, sy = u, v
+    if not oceanAngle then sx, sy = onSphere(view, u, v) end
+    local angle = oceanAngle or latitude(view, sy)
+    local longitude = (sx - eye.x) * view.mapSpan
     local cosine, sine = math.cos(angle), math.sin(angle)
     local x = cosine * math.sin(longitude)
-    local y = sine * math.cos(tilt) - cosine * math.cos(longitude) * math.sin(tilt)
-    local z = sine * math.sin(tilt) + cosine * math.cos(longitude) * math.cos(tilt)
+    local y = sine * eye.cosine - cosine * math.cos(longitude) * eye.sine
+    local z = sine * eye.sine + cosine * math.cos(longitude) * eye.cosine
     local radius = Globe.Radius(view)
     return (view.width * 0.5 + radius * x) * (1 - blend) + flatX * blend,
         (view.height * 0.5 - radius * y) * (1 - blend) + flatY * blend, z
 end
 
--- Inverse Mercator keeps the atlas locally proportional at northern/southern
--- latitudes. These are schematic placements, not canonical world coordinates.
+-- The globe mesh and pins share the same placement and flat endpoint.
 function Globe.Project(view, u, v)
     local blend = Globe.Blend(view)
     if blend >= 1 then
         local x, y = G.ToScreen(view, u, v)
         return x, y, 1
     end
-    return projectSurface(view, u, v, latitude(view, v), blend)
+    return projectSurface(view, u, v, blend, camera(view))
 end
 
 function Globe.Visible(view, depth)
@@ -92,9 +153,10 @@ function Globe.Unproject(view, screenX, screenY)
     local squared = dx * dx + dy * dy
     if squared > 1 and Globe.Blend(view) < 0.1 then return end
     local depth = math.sqrt(math.max(0, 1 - squared))
-    local tilt = latitude(view, view.y)
-    local u = wrapLongitude(view, view.x + math.atan2(dx, depth * math.cos(tilt) - dy * math.sin(tilt)) / view.mapSpan)
-    local v = mapY(view, math.asin(G.Clamp(dy * math.cos(tilt) + depth * math.sin(tilt), -1, 1)))
+    local eye = camera(view)
+    local x = wrapLongitude(view, eye.x + math.atan2(dx, depth * eye.cosine - dy * eye.sine) / view.mapSpan)
+    local y = mapY(view, math.asin(G.Clamp(dy * eye.cosine + depth * eye.sine, -1, 1)))
+    local u, v = onAtlas(view, x, y)
     local epsilon = 0.0001
     for _ = 1, 7 do
         local x, y = Globe.Project(view, u, v)
@@ -291,7 +353,10 @@ function Globe:Patch(view, fileID, rect, uv, blend)
     -- Retain the angular mesh density as the artwork occupies less of the sphere.
     local columns = math.max(1, math.floor((rect.r - rect.l) * view.mapSpan * 24 / PI + 0.5))
     local rowSpan = (latitude(view, rect.t) - latitude(view, rect.b)) * 24 / PI
+    -- The equatorward shift increases the angular height of the polar tiles.
+    -- Use a common subdivision count across each row to keep shared edges aligned.
     local rows = math.max(1, self.trimFrame and math.floor(rowSpan + 0.5) or math.ceil(rowSpan))
+    if self.trimFrame and (rect.b - rect.t) >= 0.09 then rows = math.max(2, rows) end
     local trim = self.trimFrame and (rect.l < 0.29 or rect.r > 0.71 or rect.t < 0.14 or rect.b > 0.86)
     if trim then
         if rect.l < 0.05 or rect.r > 0.95 then columns = math.max(columns, math.ceil((rect.r - rect.l) * 96)) end
@@ -299,7 +364,7 @@ function Globe:Patch(view, fileID, rect, uv, blend)
     end
     local function point(x, y)
         local u, v = rect.l + (rect.r - rect.l) * x, rect.t + (rect.b - rect.t) * y
-        local px, py, depth = projectSurface(view, u, v, latitude(view, v), blend)
+        local px, py, depth = projectSurface(view, u, v, blend, self.eye)
         return { x = px, y = py, z = depth, s = uv[1] + (uv[2] - uv[1]) * x, t = uv[3] + (uv[4] - uv[3]) * y,
             coverage = trim and frameCoverage(u, v) or 1, alpha = 1 }
     end
@@ -325,14 +390,21 @@ function Globe:Ocean(view, blend, art)
     local backdrop = addon.MapOceanBackdrops[art.artID] and art.artID or 118
     local sample, left, width, top, height = oceanSample(art)
     local inkOpacity = 1 - G.Smooth(0.65, 0.95, blend)
+    local seamFade = G.Smooth(0, 0.25, blend)
     local ink = false
     local function point(column, row)
         local u = 0.5 + (column - 0.5) * view.longitudePeriod
         local angle = (0.5 - row) * PI
         local v = mapY(view, angle)
-        local x, y, z = projectSurface(view, u, v, angle, blend, true)
+        local x, y, z = projectSurface(view, u, v, blend, self.eye, angle)
         local s, t, alpha = 5 * column, 2.5 * row, 1
-        if ink then
+        if view.azeroth and not ink then
+            -- Map the exposed polar paper as two discs. All longitudes now
+            -- sample the same point at each pole instead of forming spokes.
+            local radius = 2.5 * math.min(row, 1 - row)
+            s = 1.25 + radius * math.cos(column * TAU)
+            t = 1.25 + radius * math.sin(column * TAU)
+        elseif ink then
             -- Reflect at shared edges, vary the sampling across the sphere and
             -- close on the same phase at +/-180 degrees. Fade before the poles.
             local lon = column * TAU
@@ -341,9 +413,11 @@ function Globe:Ocean(view, blend, art)
             s = left + width * (0.11 + 0.78 * sx + 0.10 * math.sin(5 * lon + 7 * angle))
             t = top + height * (0.08 + 0.84 * sy + 0.06 * math.sin(3 * lon - 5 * angle))
             alpha = inkOpacity * (0.68 + 0.13 * math.sin(7 * angle + 0.6)) * (1 - G.Smooth(0.90, 1.42, math.abs(angle)))
+            -- Only the paper should stretch across the widening seam.
+            if u < 0 or u > 1 then alpha = alpha * (1 - seamFade) end
         end
         -- Skip the underlay well inside the opaque portion of the painting.
-        if self.trimFrame and u > 0.13 and u < 0.87 and v > 0.20 and v < 0.80 then alpha = 0 end
+        if self.trimFrame and u > 0.16 and u < 0.84 and v > 0.27 and v < 0.73 then alpha = 0 end
         return { x = x, y = y, z = z, s = s, t = t, coverage = 1, alpha = alpha }
     end
     self.paintLayer = -2
@@ -364,6 +438,7 @@ function Globe:Render(view, source)
     local flatAlpha = G.Smooth(0.65, 1, blend)
     self.frame:SetAlpha(1 - flatAlpha)
     self.frame:Show()
+    self.eye = camera(view)
     self.width, self.height = view.width, view.height
     self.trimFrame = source.root.mapID == AZEROTH
     local columns = math.ceil(art.width / art.tileWidth)

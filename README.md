@@ -32,6 +32,29 @@ run `/testmap import`. This copies missing characters and their map snapshots in
 this addon's own SavedVariables without changing GGT. GGT can then be disabled.
 Neither addon requires the other or OpenMap.
 
+## Interactive Azeroth preview
+
+Open the project root in VS Code, choose **Azeroth globe** in Run and Debug,
+and press **F5**. This starts or reuses the local viewer and opens it in
+VS Code's integrated browser. You can also run `uv run preview/app.py` from
+the project root and open [the preview](http://localhost:8765/).
+The first launch needs [uv](https://docs.astral.sh/uv/) and internet access
+to fetch the Python environment and cache Blizzard's
+[world painting](https://warcraft.wiki.gg/wiki/File:WorldMap-World.jpg).
+
+Drag to rotate and tilt. Scroll to magnify the sphere, or hold **Shift** and
+scroll to use the addon's transition into the atlas. **Focus** jumps to a
+region. **Atlas** shows the original flat painting, and **Globe** restores
+the prior angle. **Copy view link** saves the current camera to a local URL
+you can paste into chat. Press **R** to reset or **F** for fullscreen.
+
+Saving `Globe.lua`, `Geometry.lua` or `OceanIndex.lua` redraws the current
+view. The server runs those Lua modules locally and sends their triangles
+to WebGL. It uses a single image in place of client map tiles and the
+addon's own ocean backdrop. Native texture filtering, character markers,
+zone detail and terrain still need an in-game check. The viewer lives
+outside the installed addon and never reads SavedVariables.
+
 ## Rendering and provenance
 
 `UI/Maps/` contains the geographic source, scene planner, native planetary renderer,
@@ -39,9 +62,10 @@ flat renderer, interaction code, placement indexes and generated media. The glob
 wraps Blizzard's illustrated atlas schematically; it does not assert canonical
 planetary latitude/longitude. Underground paintings stay separate from outdoor terrain.
 Azeroth covers 324 degrees of longitude. The remaining 36 degrees join the
-eastern and western edges across open water. The inverse Mercator projection
-preserves local proportions in Northrend and Pandaria and leaves ocean at
-both poles. The globe fades the decorated borders into a seamless backdrop
+eastern and western edges across open water. Before applying inverse Mercator,
+the globe reduces the scale of the Broken Isles and Kul Tiras and moves
+Northrend and Pandaria toward the equator. Character pins and cursor zoom
+use the same placement. The globe fades the decorated borders into a seamless backdrop
 with fine hatching sampled from the water west of Northrend in art 970.
 The flat atlas keeps its native art.
 The fully revealed overlay and active terrain FileDataIDs are in
@@ -69,7 +93,8 @@ the original GGT host sources for reference, outside the installed addon.
 `tools/` preserves the pre-existing generation/research tooling, not migration
 helpers. Historical paths and harness requirements in those tools and research
 notes describe the old GGT layout; they are not current development instructions.
-No test harness is included. The old preview tool depends on the omitted harness.
+No test harness is included. The local viewer in `preview/` is independent
+of the historical tool and its omitted harness.
 
 GGT now owns a small native-painting viewport and revealed-overlay metadata.
 Its Alts, Global Map, destinations, farm maps and saved character records remain

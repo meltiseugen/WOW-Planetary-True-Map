@@ -12,7 +12,12 @@ venv/
 .env.*
 !.env.example
 .idea/
-.vscode/
+/.vscode/*
+!/.vscode/launch.json
+!/.vscode/tasks.json
+
+# Local artwork for the browser preview
+/preview/WorldMap-World.jpg
 
 # Operating system files
 .DS_Store
